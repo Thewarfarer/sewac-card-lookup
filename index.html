@@ -113,6 +113,16 @@
   // Columns shown big or not at all; everything else from the row is listed.
   const SERIAL_HEADER = 'SERIAL_NO';
   const HIDDEN = new Set(['SERIAL_NO', 'RFID_UID']);
+  // Sheet headers -> readable labels. Column E's header is "B3" but the
+  // team writes house numbers there. Unlisted headers show as-is.
+  const LABELS = {
+    B3: 'House / notes',
+    REGISTERED_AT: 'Registered',
+    STATUS: 'Status',
+    BLOCK: 'Block',
+    OLD_SERIAL: 'Old serial'
+  };
+  const ORDER = ['B3', 'REGISTERED_AT', 'BLOCK', 'STATUS', 'OLD_SERIAL'];
 
   const $ = id => document.getElementById(id);
 
@@ -142,10 +152,14 @@
     $('rUid').textContent = uid ? 'UID ' + uid : '';
     const dl = $('rFields');
     dl.innerHTML = '';
-    for (const [k, v] of Object.entries(fields || {})) {
-      if (HIDDEN.has(k) || v === '') continue;
-      const dt = document.createElement('dt'); dt.textContent = k;
-      const dd = document.createElement('dd'); dd.textContent = v;
+    const rank = k => (ORDER.indexOf(k) + 1) || 99;
+    const entries = Object.entries(fields || {}).sort((a, b) => rank(a[0]) - rank(b[0]));
+    for (const [k, v] of entries) {
+      if (HIDDEN.has(k)) continue;
+      // Always show the house line, even when the team hasn't filled it in.
+      if (v === '' && k !== 'B3') continue;
+      const dt = document.createElement('dt'); dt.textContent = LABELS[k] || k;
+      const dd = document.createElement('dd'); dd.textContent = v || '(not filled in)';
       dl.append(dt, dd);
     }
     r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
