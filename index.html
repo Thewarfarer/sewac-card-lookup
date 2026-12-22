@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEWAC Card Check</title>
+<meta name="theme-color" content="#0f766e">
+<style>
+  :root {
+    --bg: #f6f7f8; --card: #ffffff; --text: #16191d; --muted: #5d6670;
+    --line: #dde1e5; --accent: #0f766e; --ok: #15803d; --ok-bg: #e8f6ec;
+    --bad: #b91c1c; --bad-bg: #fdecec; --warn: #a16207; --warn-bg: #fdf6e3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101214; --card: #1a1d21; --text: #eceef0; --muted: #9aa3ad;
+      --line: #2c3137; --accent: #2dd4bf; --ok: #4ade80; --ok-bg: #12291b;
+      --bad: #f87171; --bad-bg: #2e1414; --warn: #facc15; --warn-bg: #2a2410;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 16px; margin-bottom: 14px;
+  }
+  button {
+    font: inherit; border: 0; border-radius: 12px; cursor: pointer;
+    padding: 12px 16px; background: var(--accent); color: #fff; font-weight: 600;
+  }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  #scanBtn { width: 100%; font-size: 18px; padding: 18px; }
+  #scanBtn.listening { background: var(--ok); }
+  input {
+    font: inherit; width: 100%; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; }
+  .hint { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  #result { display: none; }
+  #result.ok { display: block; background: var(--ok-bg); border-color: var(--ok); }
+  #result.bad { display: block; background: var(--bad-bg); border-color: var(--bad); }
+  #result.warn { display: block; background: var(--warn-bg); border-color: var(--warn); }
+  .status { font-size: 13px; font-weight: 700; letter-spacing: .06em; }
+  .ok .status { color: var(--ok); } .bad .status { color: var(--bad); } .warn .status { color: var(--warn); }
+  .serial { font-size: 34px; font-weight: 800; margin: 2px 0 6px; word-break: break-all; }
+  .uid { font-family: ui-monospace, Menlo, monospace; font-size: 14px; color: var(--muted); word-break: break-all; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0 0; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; word-break: break-word; }
+  #history { list-style: none; padding: 0; margin: 0; }
+  #history li {
+    display: flex; justify-content: space-between; gap: 8px;
+    padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px;
+  }
+  #history li:first-child { border-top: 0; }
+  #history .h-uid { font-family: ui-monospace, Menlo, monospace; color: var(--muted); }
+  #history .h-ok { color: var(--ok); font-weight: 600; }
+  #history .h-bad { color: var(--bad); font-weight: 600; }
+  summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SEWAC card check</h1>
+
+  <div class="card">
+    <button id="scanBtn">Tap to start scanning</button>
+    <p class="hint" id="scanHint">Then hold a card against the back of the phone. Each card is looked up in CARD UPLOAD automatically.</p>
+  </div>
+
+  <div class="card" id="result">
+    <div class="status" id="rStatus"></div>
+    <div class="serial" id="rSerial"></div>
+    <div class="uid" id="rUid"></div>
+    <dl id="rFields"></dl>
+  </div>
+
+  <div class="card">
+    <label for="manualUid">Or type a UID</label>
+    <div class="row">
+      <input id="manualUid" placeholder="04:A3:1F:22 or 04A31F22" autocomplete="off" autocapitalize="characters">
+      <button id="manualBtn">Check</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <strong>Checked this session</strong>
+      <button class="secondary" id="clearBtn">Clear</button>
+    </div>
+    <ul id="history"></ul>
+  </div>
+
+  <details class="card" id="settings">
+    <summary>Settings</summary>
+    <label for="apiUrl">Lookup script URL (…/exec)</label>
+    <input id="apiUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label for="pin">PIN (only if set on the script)</label>
+    <input id="pin" type="password" autocomplete="off">
+    <p class="hint">Saved on this phone only.</p>
+  </details>
+</main>
+
+<script>
+  // Columns shown big or not at all; everything else from the row is listed.
+  const SERIAL_HEADER = 'SERIAL_NO';
+  const HIDDEN = new Set(['SERIAL_NO', 'RFID_UID']);
+
+  const $ = id => document.getElementById(id);
+
+  function load(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+  function save(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+
+  // ?api=…&pin=… in the link sets things up in one tap.
+  const params = new URLSearchParams(location.search);
+  if (params.get('api')) save('api', params.get('api'));
+  if (params.get('pin')) save('pin', params.get('pin'));
+  if (params.get('api') || params.get('pin')) history.replaceState(null, '', location.pathname);
+
+  $('apiUrl').value = load('api');
+  $('pin').value = load('pin');
+  $('apiUrl').addEventListener('change', e => save('api', e.target.value.trim()));
+  $('pin').addEventListener('change', e => save('pin', e.target.value.trim()));
+  if (!load('api')) $('settings').open = true;
+
+  // Same format the enrollment unit stored: uppercase hex, no separators.
+  const normUid = s => String(s).replace(/[^0-9a-f]/gi, '').toUpperCase();
+
+  function showResult(kind, status, serial, uid, fields) {
+    const r = $('result');
+    r.className = 'card ' + kind;
+    $('rStatus').textContent = status;
+    $('rSerial').textContent = serial;
+    $('rUid').textContent = uid ? 'UID ' + uid : '';
+    const dl = $('rFields');
+    dl.innerHTML = '';
+    for (const [k, v] of Object.entries(fields || {})) {
+      if (HIDDEN.has(k) || v === '') continue;
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    r.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function addHistory(uid, text, ok) {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.className = 'h-uid'; a.textContent = uid;
+    const b = document.createElement('span'); b.className = ok ? 'h-ok' : 'h-bad'; b.textContent = text;
+    li.append(a, b);
+    $('history').prepend(li);
+  }
+
+  let lastUid = '', lastAt = 0;
+
+  async function lookup(raw) {
+    const uid = normUid(raw);
+    if (!uid) return;
+    // The reader fires repeatedly while a card rests on the phone.
+    if (uid === lastUid && Date.now() - lastAt < 3000) return;
+    lastUid = uid; lastAt = Date.now();
+
+    const api = load('api');
+    if (!api) {
+      $('settings').open = true;
+      showResult('warn', 'SET UP FIRST', 'No script URL', uid);
+      return;
+    }
+
+    showResult('warn', 'CHECKING…', '…', uid);
+    try {
+      const url = new URL(api);
+      url.searchParams.set('uid', uid);
+      if (load('pin')) url.searchParams.set('pin', load('pin'));
+      const res = await fetch(url, { redirect: 'follow' });
+      const data = await res.json();
+
+      if (!data.ok) {
+        showResult('warn', 'ERROR', data.error || 'Lookup failed', uid);
+        return;
+      }
+      if (data.found) {
+        const serial = data.fields[SERIAL_HEADER] || '(no serial)';
+        showResult('ok', 'REGISTERED', serial, uid, data.fields);
+        addHistory(uid, serial, true);
+        navigator.vibrate && navigator.vibrate(80);
+      } else {
+        showResult('bad', 'NOT REGISTERED', 'Not in sheet', uid);
+        addHistory(uid, 'not registered', false);
+        navigator.vibrate && navigator.vibrate([80, 80, 80]);
+      }
+    } catch (e) {
+      showResult('warn', 'ERROR', 'No connection?', uid);
+    }
+  }
+
+  $('manualBtn').addEventListener('click', () => { lastUid = ''; lookup($('manualUid').value); });
+  $('manualUid').addEventListener('keydown', e => { if (e.key === 'Enter') $('manualBtn').click(); });
+  $('clearBtn').addEventListener('click', () => { $('history').innerHTML = ''; });
+
+  $('scanBtn').addEventListener('click', async () => {
+    if (!('NDEFReader' in window)) {
+      $('scanHint').textContent = 'This browser can\'t read NFC. Open this page in Chrome on Android, or type the UID below.';
+      return;
+    }
+    try {
+      const reader = new NDEFReader();
+      await reader.scan();
+      $('scanBtn').textContent = 'Scanning: hold a card to the phone';
+      $('scanBtn').classList.add('listening');
+      $('scanBtn').disabled = true;
+      reader.addEventListener('reading', ev => lookup(ev.serialNumber));
+      reader.addEventListener('readingerror', () => {
+        showResult('warn', 'COULDN\'T READ', 'Try again', '');
+        $('scanHint').textContent = 'If this keeps happening, this phone may not read these cards. Get the UID from the NFC Tools app and type it below.';
+      });
+    } catch (e) {
+      $('scanHint').textContent = 'NFC not available: ' + e.message + '. Turn NFC on in phone settings and allow it for this site.';
+    }
+  });
+</script>
+</body>
+</html>
