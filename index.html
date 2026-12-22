@@ -220,7 +220,36 @@
   $('manualUid').addEventListener('keydown', e => { if (e.key === 'Enter') $('manualBtn').click(); });
   $('clearBtn').addEventListener('click', () => { $('history').innerHTML = ''; });
 
+  // Inside the Card Check app: the app reads cards with native NFC
+  // (works in any phone browser setup) and hands us the UID.
+  if (window.SewacNative) {
+    window.onNativeUid = uid => lookup(uid);
+    window.onNativeResume = showNativeNfc;
+    showNativeNfc();
+  }
+
+  function showNativeNfc() {
+    const state = SewacNative.nfcState();
+    const btn = $('scanBtn');
+    btn.classList.toggle('listening', state === 'on');
+    btn.disabled = state !== 'off';
+    if (state === 'on') {
+      btn.textContent = 'Ready: hold a card to the phone';
+      $('scanHint').textContent = 'Each card is looked up in CARD UPLOAD automatically.';
+    } else if (state === 'off') {
+      btn.textContent = 'NFC is off: tap to turn it on';
+      $('scanHint').textContent = 'Opens NFC settings. Come back here after switching it on.';
+    } else {
+      btn.textContent = 'This phone has no NFC';
+      $('scanHint').textContent = 'Type the UID below instead.';
+    }
+  }
+
   $('scanBtn').addEventListener('click', async () => {
+    if (window.SewacNative) {
+      if (SewacNative.nfcState() === 'off') SewacNative.openNfcSettings();
+      return;
+    }
     if (!('NDEFReader' in window)) {
       $('scanHint').textContent = 'This browser can\'t read NFC. Open this page in Chrome on Android, or type the UID below.';
       return;
